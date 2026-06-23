@@ -2,7 +2,7 @@
 //  ContentView.swift
 //  NextDrink
 //
-//  Created by Josh Jovovich on 6/22/26.
+//  Created by Josh Jovovich/RxFaction.
 //
 
 import CoreLocation
@@ -11,7 +11,19 @@ import Observation
 import SwiftUI
 
 struct ContentView: View {
+    // This object owns the location permission, GPS lookup, Apple Maps search,
+    // and the display values shown in the nearest-location card.
     @State private var placeFinder = NearbyPlaceFinder()
+
+    // The tagline changes every few seconds while the view is on screen.
+    @State private var taglineIndex = 0
+
+    let taglines = [
+        "The night is young!",
+        "It's 5 o'clock somewhere.",
+        "Where to next?",
+        "Computah, spawn me a drink."
+    ]
 
     let categories = ["Bars", "Breweries", "Liquor Stores"]
 
@@ -44,7 +56,28 @@ struct ContentView: View {
         .task {
             placeFinder.refreshNearbyPlace()
         }
+        .task {
+            await rotateTaglines()
+        }
     }
+
+    // Runs until SwiftUI cancels the task, which happens automatically when this
+    // view leaves the screen. The modulo operator wraps back to the first tagline.
+    func rotateTaglines() async {
+        guard taglines.count > 1 else { return }
+
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+
+            if Task.isCancelled { return }
+
+            withAnimation(.easeInOut) {
+                taglineIndex = (taglineIndex + 1) % taglines.count
+            }
+        }
+    }
+
+    // MARK: - Main Screen Sections
 
     var header: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -52,7 +85,7 @@ struct ContentView: View {
                 .font(.system(size: 44, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
 
-            Text("The night is young!")
+            Text(taglines[taglineIndex])
                 .font(.title3)
                 .foregroundStyle(.white.opacity(0.72))
         }
@@ -64,7 +97,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Nearest location")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color(red: 0.98, green: 0.72, blue: 0.32))
+                        .foregroundStyle(.blue)
                         .textCase(.uppercase)
 
                     Text(placeFinder.placeName)
@@ -83,7 +116,7 @@ struct ContentView: View {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 42))
                         .foregroundStyle(
-                            Color(red: 0.98, green: 0.72, blue: 0.32),
+                            .blue,
                             Color.white.opacity(0.16)
                         )
                 }
@@ -108,8 +141,8 @@ struct ContentView: View {
                         .padding(.vertical, 16)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.98, green: 0.72, blue: 0.32))
-                .foregroundStyle(Color(red: 0.08, green: 0.06, blue: 0.08))
+                .tint(.blue)
+                .foregroundStyle(.white)
                 .disabled(placeFinder.selectedPlace == nil)
                 .opacity(placeFinder.selectedPlace == nil ? 0.55 : 1)
 
@@ -123,7 +156,6 @@ struct ContentView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.white)
-                .disabled(placeFinder.isLoading)
             }
         }
         .padding(24)
@@ -152,6 +184,7 @@ struct ContentView: View {
         }
     }
 
+    // Shared styling for the small metadata pills inside the location card.
     func detailPill(text: String, systemImage: String) -> some View {
         Label(text, systemImage: systemImage)
             .font(.subheadline.weight(.semibold))
@@ -165,8 +198,12 @@ struct ContentView: View {
     }
 }
 
+// MARK: - Location And Apple Maps Search
+
 @Observable
 final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
+    // These values are deliberately plain strings for now. They keep the beginner
+    // UI simple while the MapKit/Core Location code is still small.
     var placeName = "Finding nearby spot..."
     var category = "Nearby"
     var distance = "Using your location"
@@ -174,6 +211,8 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
     var isLoading = false
     var selectedPlace: MKMapItem?
 
+    // CLLocationManager is an NSObject-based delegate API, so it is stored outside
+    // Observation. SwiftUI only needs to observe the public display values above.
     @ObservationIgnored private let locationManager = CLLocationManager()
 
     var statusColor: Color {
@@ -186,6 +225,7 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
         locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
+    // Entry point used by both first launch and the Refresh Nearby button.
     func refreshNearbyPlace() {
         switch locationManager.authorizationStatus {
         case .notDetermined:
@@ -216,10 +256,12 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
         ])
     }
 
+    // Called after the user answers the permission prompt or changes permission in Settings.
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         refreshNearbyPlace()
     }
 
+    // Called when Core Location returns the current device or simulated location.
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else {
             isLoading = false
@@ -242,6 +284,8 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
     }
 
     private func searchNearbyPlaces(from userLocation: CLLocation) async {
+        // MapKit has no exact public POI category for liquor stores, so this uses
+        // natural-language queries and then chooses the closest result overall.
         let searchTerms = [
             (query: "bar", category: "Bar"),
             (query: "brewery", category: "Brewery"),
@@ -265,10 +309,7 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
                 let results = response.mapItems.compactMap { item -> NearbyPlaceMatch? in
                     guard let name = item.name else { return nil }
 
-                    let itemLocation = CLLocation(
-                        latitude: item.placemark.coordinate.latitude,
-                        longitude: item.placemark.coordinate.longitude
-                    )
+                    let itemLocation = item.location
                     let distanceInMeters = userLocation.distance(from: itemLocation)
 
                     return NearbyPlaceMatch(
@@ -315,6 +356,7 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
     }
 }
 
+// A lightweight wrapper for one Apple Maps result plus the app-specific category label.
 struct NearbyPlaceMatch {
     let name: String
     let category: String
