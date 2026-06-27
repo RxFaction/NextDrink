@@ -15,17 +15,19 @@ struct ContentView: View {
     // and the display values shown in the nearest-location card.
     @State private var placeFinder = NearbyPlaceFinder()
 
-    // The tagline changes every few seconds while the view is on screen.
-    @State private var taglineIndex = 0
-
     let taglines = [
         "The night is young!",
         "It's 5 o'clock somewhere.",
         "Where to next?",
-        "Computah, spawn me a drink."
+        "Computah, spawn me a drink.",
+        "Happy hour?",
+        "Is the night over yet?",
+        "Here we go again...",
+        "🍻"
     ]
 
-    let categories = ["Bars", "Breweries", "Liquor Stores"]
+    // The tagline changes every few seconds while the view is on screen.
+    @State private var taglineIndex = 0
 
     var body: some View {
         ZStack {
@@ -177,8 +179,13 @@ struct ContentView: View {
                 .foregroundStyle(.white.opacity(0.86))
 
             HStack(spacing: 10) {
-                ForEach(categories, id: \.self) { category in
-                    CategoryChip(title: category)
+                ForEach(PlaceCategory.allCases) { category in
+                    CategoryChip(
+                        title: category.title,
+                        isSelected: placeFinder.selectedCategory == category
+                    ) {
+                        placeFinder.selectCategory(category)
+                    }
                 }
             }
         }
@@ -207,9 +214,10 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
     var placeName = "Finding nearby spot..."
     var category = "Nearby"
     var distance = "Using your location"
-    var status = "Allow location access to search Apple Maps"
+    var status = "Allow location access to search Apple Maps!"
     var isLoading = false
     var selectedPlace: MKMapItem?
+    var selectedCategory: PlaceCategory = .bars
 
     // CLLocationManager is an NSObject-based delegate API, so it is stored outside
     // Observation. SwiftUI only needs to observe the public display values above.
@@ -234,7 +242,7 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
             locationManager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
             isLoading = true
-            status = "Searching Apple Maps nearby"
+            status = "Searching Apple Maps for nearby \(selectedCategory.statusDescription)"
             distance = "Using your location"
             locationManager.requestLocation()
         case .denied, .restricted:
@@ -246,7 +254,7 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
             status = "Allow location in Settings to find nearby places"
         @unknown default:
             isLoading = false
-            status = "Unable to read location permission"
+            status = "Unable to read location permission, accept location access prompt."
         }
     }
 
@@ -254,6 +262,13 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
         selectedPlace?.openInMaps(launchOptions: [
             MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
         ])
+    }
+
+    func selectCategory(_ category: PlaceCategory) {
+        guard selectedCategory != category else { return }
+
+        selectedCategory = category
+        refreshNearbyPlace()
     }
 
     // Called after the user answers the permission prompt or changes permission in Settings.
@@ -284,63 +299,56 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
     }
 
     private func searchNearbyPlaces(from userLocation: CLLocation) async {
-        // MapKit has no exact public POI category for liquor stores, so this uses
-        // natural-language queries and then chooses the closest result overall.
-        let searchTerms = [
-            (query: "bar", category: "Bar"),
-            (query: "brewery", category: "Brewery"),
-            (query: "liquor store", category: "Liquor Store")
-        ]
         let region = MKCoordinateRegion(
             center: userLocation.coordinate,
             latitudinalMeters: 5_000,
             longitudinalMeters: 5_000
         )
-        var matches: [NearbyPlaceMatch] = []
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = selectedCategory.query
+        request.region = region
+        request.resultTypes = .pointOfInterest
 
-        for searchTerm in searchTerms {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = searchTerm.query
-            request.region = region
-            request.resultTypes = .pointOfInterest
+        do {
+            let response = try await MKLocalSearch(request: request).start()
+            let matches = response.mapItems.compactMap { item -> NearbyPlaceMatch? in
+                guard let name = item.name else { return nil }
 
-            do {
-                let response = try await MKLocalSearch(request: request).start()
-                let results = response.mapItems.compactMap { item -> NearbyPlaceMatch? in
-                    guard let name = item.name else { return nil }
+                let itemLocation = item.location
+                let distanceInMeters = userLocation.distance(from: itemLocation)
 
-                    let itemLocation = item.location
-                    let distanceInMeters = userLocation.distance(from: itemLocation)
-
-                    return NearbyPlaceMatch(
-                        name: name,
-                        category: searchTerm.category,
-                        distanceInMeters: distanceInMeters,
-                        mapItem: item
-                    )
-                }
-                matches.append(contentsOf: results)
-            } catch {
-                continue
+                return NearbyPlaceMatch(
+                    name: name,
+                    category: selectedCategory.resultLabel,
+                    distanceInMeters: distanceInMeters,
+                    mapItem: item
+                )
             }
-        }
 
-        guard let closestMatch = matches.min(by: { $0.distanceInMeters < $1.distanceInMeters }) else {
+            guard let closestMatch = matches.min(by: { $0.distanceInMeters < $1.distanceInMeters }) else {
+                isLoading = false
+                selectedPlace = nil
+                placeName = "No nearby spots found"
+                category = selectedCategory.resultLabel
+                distance = "Try refreshing"
+                status = "No nearby \(selectedCategory.statusDescription) found"
+                return
+            }
+
+            isLoading = false
+            selectedPlace = closestMatch.mapItem
+            placeName = closestMatch.name
+            category = closestMatch.category
+            distance = formatDistance(closestMatch.distanceInMeters)
+            status = "Found with Apple Maps"
+        } catch {
             isLoading = false
             selectedPlace = nil
-            placeName = "No nearby spots found"
+            placeName = "Search unavailable"
             category = "Apple Maps"
             distance = "Try refreshing"
-            status = "No bars, breweries, or liquor stores found nearby"
-            return
+            status = "Could not search for nearby \(selectedCategory.statusDescription)"
         }
-
-        isLoading = false
-        selectedPlace = closestMatch.mapItem
-        placeName = closestMatch.name
-        category = closestMatch.category
-        distance = formatDistance(closestMatch.distanceInMeters)
-        status = "Found with Apple Maps"
     }
 
     private func formatDistance(_ meters: CLLocationDistance) -> String {
@@ -356,6 +364,58 @@ final class NearbyPlaceFinder: NSObject, CLLocationManagerDelegate {
     }
 }
 
+enum PlaceCategory: String, CaseIterable, Identifiable {
+    case bars
+    case breweries
+    case liquorStores
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .bars:
+            return "Bars"
+        case .breweries:
+            return "Breweries"
+        case .liquorStores:
+            return "Liquor Stores"
+        }
+    }
+
+    var query: String {
+        switch self {
+        case .bars:
+            return "bar"
+        case .breweries:
+            return "brewery"
+        case .liquorStores:
+            return "liquor store"
+        }
+    }
+
+    var resultLabel: String {
+        switch self {
+        case .bars:
+            return "Bar"
+        case .breweries:
+            return "Brewery"
+        case .liquorStores:
+            return "Liquor Store"
+        }
+    }
+
+    var statusDescription: String {
+        switch self {
+        case .bars:
+            return "bars"
+        case .breweries:
+            return "breweries"
+        case .liquorStores:
+            return "liquor stores"
+        }
+    }
+}
+
 // A lightweight wrapper for one Apple Maps result plus the app-specific category label.
 struct NearbyPlaceMatch {
     let name: String
@@ -366,21 +426,29 @@ struct NearbyPlaceMatch {
 
 struct CategoryChip: View {
     let title: String
+    let isSelected: Bool
+    let action: () -> Void
 
     var body: some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                Capsule()
-                    .fill(Color.white.opacity(0.12))
-            )
-            .overlay(
-                Capsule()
-                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
-            )
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    Capsule()
+                        .fill(isSelected ? Color.blue.opacity(0.42) : Color.white.opacity(0.12))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(
+                            isSelected ? Color.blue.opacity(0.95) : Color.white.opacity(0.18),
+                            lineWidth: 1
+                        )
+                )
+        }
+        .buttonStyle(.plain)
     }
 }
 
