@@ -3,7 +3,7 @@
 //  NextDrink
 //
 //  Created by Josh Jovovich/RxFaction.
-//
+//  Development start: 6/22/26
 
 import CoreLocation
 import MapKit
@@ -19,11 +19,14 @@ struct ContentView: View {
         "The night is young!",
         "It's 5 o'clock somewhere.",
         "Where to next?",
-        "Computah, spawn me a drink.",
+        "Computa, spawn me a drink.",
         "Happy hour?",
         "Is the night over yet?",
         "Here we go again...",
-        "🍻"
+        "🍻",
+        "Is it Friday yet?",
+        "Add gas stations soon?",
+        "I love you!"
     ]
 
     // The tagline changes every few seconds while the view is on screen.
