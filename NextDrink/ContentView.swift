@@ -25,8 +25,6 @@ struct ContentView: View {
         "Here we go again...",
         "🍻",
         "Is it Friday yet?",
-        "Add gas stations soon?",
-        "I love you!"
     ]
 
     // The tagline changes every few seconds while the view is on screen.
