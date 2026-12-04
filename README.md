@@ -132,4 +132,4 @@ Issues and pull requests are welcome. Keep changes focused, follow the existing 
 
 ## License
 
-No license has been added yet. Until one is provided, the source remains under the repository owner's default copyright.
+NextDrink is available under the [MIT License](LICENSE). Copyright © 2026 RxFaction.
