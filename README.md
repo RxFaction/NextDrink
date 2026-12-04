@@ -28,9 +28,15 @@ The app is intentionally lightweight. It does not require an account, a custom b
 
 ## Screenshots
 
-The interface is a single, dark-themed dashboard with a nearest-location card, category controls, and directions/refresh actions.
+<p align="center">
+  <img src="docs/screenshots/bars.png" width="30%" alt="NextDrink showing the nearest bar">
+  <img src="docs/screenshots/breweries.png" width="30%" alt="NextDrink showing the nearest brewery">
+  <img src="docs/screenshots/liquor-stores.png" width="30%" alt="NextDrink showing the nearest liquor store">
+</p>
 
-> Screenshots are not committed yet. The project currently targets iOS 26.5 and requires a compatible simulator or device to capture the running UI. See [Adding screenshots](#adding-screenshots) below.
+<p align="center">
+  <sub>Nearby bars, breweries, and liquor stores found with Apple Maps.</sub>
+</p>
 
 ## How it works
 
@@ -105,22 +111,6 @@ NextDrink/
 NextDrink needs when-in-use location permission to find nearby venues. If permission is denied, enable it from:
 
 **Settings → Privacy & Security → Location Services → NextDrink → While Using the App**
-
-## Adding screenshots
-
-Once a compatible simulator or device is available:
-
-1. Capture the home screen with a populated result.
-2. Add the image as `docs/screenshots/home.png`.
-3. Replace the note in the [Screenshots](#screenshots) section with:
-
-   ```html
-   <p align="center">
-     <img src="docs/screenshots/home.png" width="320" alt="NextDrink showing the nearest bar">
-   </p>
-   ```
-
-Avoid committing screenshots that expose a private home or work location.
 
 ## Current scope
 
